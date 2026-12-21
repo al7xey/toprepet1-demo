@@ -1,0 +1,91 @@
+name: Deploy demo to GitHub Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_demo:
+        description: Publish the demo (not the production service)
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # A default branch merge or a manual run in the product repo must never publish demo data.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.publish_demo &&
+          github.repository == 'al7xey/toprepet1-demo' &&
+          vars.TOPREPET_DEMO_REPOSITORY == github.repository }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the selected demo ref
+        uses: actions/checkout@v4
+        with:
+          repository: al7xey/toprepet1
+          ref: 0ef7b7818ffadd14e25b6fce0a8ed3bfe8996c7b
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build demo for repository root
+        env:
+          VITE_API_MODE: demo
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+        run: |
+          pnpm run build:e2e
+          pnpm exec tsc --noEmit
+          rm -f dist/CNAME
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Verify the Pages site uses only the default demo URL
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          expected_url="https://${repo%/*}.github.io/${repo#*/}"
+          if ! gh api --hostname github.com "repos/$repo/pages" |
+            jq -e --arg url "$expected_url" '
+              has("cname") and .cname == null and .build_type == "workflow"
+              and (.html_url == $url or .html_url == ($url + "/"))
+            '; then
+            echo "::error::Demo deployment requires a verified default github.io project URL, no custom domain, and GitHub Actions as the Pages source."
+            exit 1
+          fi
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
