@@ -83,16 +83,52 @@ index 0000000..55731ee
 +  await expect(nav).toBeVisible();
 +  await expect(page).toHaveURL(/\/$/);
 +});
+diff --git a/e2e/home-hierarchy.spec.ts b/e2e/home-hierarchy.spec.ts
+index f2a07df..ea1943f 100644
+--- a/e2e/home-hierarchy.spec.ts
++++ b/e2e/home-hierarchy.spec.ts
+@@ -43,3 +43,29 @@ test('Главная: три учебных маршрута, каталог и
+   await requests.click();
+   await expect(page).toHaveURL(/\/me\/requests\/new/);
+ });
++
++test('На мобильной главной отступы держат иерархию, каталог открывает круглая стрелка', async ({ page }) => {
++  for (const width of [320, 390]) {
++    await page.setViewportSize({ width, height: 844 });
++    await page.goto('/');
++    const header = page.locator('.trh-public-nav > header');
++    const heading = page.locator('#hero-title');
++    const search = page.locator('form.sky-search');
++    const burger = header.getByRole('button', { name: 'Открыть меню' });
++    const section = page.getByRole('region', { name: 'Репетиторы', exact: true });
++    const arrow = section.getByRole('link', { name: 'Все анкеты', exact: true });
++    await expect(arrow).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.28)');
++    await expect(burger).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.28)');
++    await expect(burger).toHaveCSS('box-shadow', 'none');
++    await expect(arrow.locator('span')).toBeHidden();
++    await expect(arrow.locator('svg')).toBeVisible();
++    await expect(arrow).toHaveCSS('width', '44px');
++    await expect(arrow).toHaveCSS('height', '44px');
++    const [bar, title, field] = await Promise.all([header.boundingBox(),heading.boundingBox(),search.boundingBox()]);
++    expect(title!.y - bar!.y - bar!.height).toBeGreaterThanOrEqual(32);
++    expect(field!.y - title!.y - title!.height).toBeGreaterThanOrEqual(32);
++    await expectNoHorizontalScroll(page);
++    await arrow.click();
++    await expect(page).toHaveURL(/\/teachers\/?$/);
++  }
++});
 diff --git a/frontend/src/new-design/README.md b/frontend/src/new-design/README.md
-index e6bca8a..a4759d1 100644
+index e6bca8a..93e1cdc 100644
 --- a/frontend/src/new-design/README.md
 +++ b/frontend/src/new-design/README.md
-@@ -124,3 +124,5 @@
+@@ -124,3 +124,7 @@
  ### Ширина основного действия записи
  
  «Записаться» заполняет полезную ширину своего блока. На компьютере кнопка остаётся в колонке итога, внутри формы; она не занимает всю рабочую область. На телефоне блок с кнопкой занимает всю доступную ширину с обычными полями. Календарь всегда открыт, а написать репетитору можно без записи. Проверка: `e2e/booking-calendar-visible.spec.ts` сравнивает ширину кнопки с содержимым формы на телефоне и компьютере.
 +
 +В компактном публичном меню одна прозрачная линза под пунктами. Вертикальный свайп ведёт линзу за пальцем и открывает выбранный раздел только при отпускании; отмена возвращает линзу на текущий раздел. Тап и Enter остаются обычными переходами, контур виден при клавиатурном фокусе, а не при тапе. В коротком окне неактивные пункты сохраняют прокрутку. Проверка: `e2e/compact-glass-menu.spec.ts`.
++
++На мобильной главной вокруг основного заголовка оставляем по 32 px или больше. «Все анкеты» остаётся доступным названием круглой прозрачной стрелки, а быстрые ссылки сохраняют форму при тапе. Десктоп сохраняет текстовую ссылку. Проверка: `e2e/home-hierarchy.spec.ts`.
 diff --git a/frontend/src/new-design/layout/compact-menu-links.tsx b/frontend/src/new-design/layout/compact-menu-links.tsx
 new file mode 100644
 index 0000000..192a005
@@ -198,7 +234,7 @@ index 0000000..192a005
 +  );
 +}
 diff --git a/frontend/src/new-design/layout/layouts.tsx b/frontend/src/new-design/layout/layouts.tsx
-index 65811f9..25f4ee1 100644
+index 65811f9..64f3731 100644
 --- a/frontend/src/new-design/layout/layouts.tsx
 +++ b/frontend/src/new-design/layout/layouts.tsx
 @@ -8,6 +8,7 @@ import { homeFor, useSession } from '../api/session';
@@ -217,33 +253,33 @@ index 65811f9..25f4ee1 100644
    const { user, checking, error } = useSession();
    // меню закрывается само при переходе: открытым оно считается только на той странице, где его открыли
    const [menuAt, setMenuAt] = useState<string | null>(null);
-+  const [menuPointer, setMenuPointer] = useState(false);
++  const [pointerFocus, setPointerFocus] = useState(false);
 +  useEffect(() => {
-+    if (!menuPointer) return;
++    if (!pointerFocus) return;
 +    // Tab can arrive from outside the header after a pointer dismissal.
-+    const reset = () => setMenuPointer(false);
++    const reset = () => setPointerFocus(false);
 +    document.addEventListener('keydown', reset, { capture: true, once: true });
 +    return () => document.removeEventListener('keydown', reset, true);
-+  }, [menuPointer]);
++  }, [pointerFocus]);
    const menu = menuAt === pathname;
    const setMenu = (open: boolean) => setMenuAt(open ? pathname : null);
    const menuButton = useRef<HTMLButtonElement>(null);
-@@ -387,7 +397,8 @@ export function PublicLayout({ children, tight, bareMobile, narrow, hideSignIn }
-       <div className={cx('wash trh-page', tight && 'trh-tight', bareMobile && 'trh-bare')}>
+@@ -384,7 +394,8 @@ export function PublicLayout({ children, tight, bareMobile, narrow, hideSignIn }
+   if (user && user.role !== 'admin' && /^\/(teachers|help|requests|learn)(\/|$)/.test(pathname)) return <AppLayout role={user.role}>{children}</AppLayout>;
+   return (
+     <>
+-      <div className={cx('wash trh-page', tight && 'trh-tight', bareMobile && 'trh-bare')}>
++      <div className={cx('wash trh-page', tight && 'trh-tight', bareMobile && 'trh-bare')}
++        data-pointer-focus={pointerFocus ? '' : undefined} onPointerDownCapture={() => setPointerFocus(true)}>
          <div ref={headerSlot} className="trh-public-nav-slot">
            <DesktopLens id="nav-optics" target=".trh-public-nav > .hdr" />
--          <div className="trh-public-nav">
-+          <div className="trh-public-nav" data-menu-pointer={menuPointer ? '' : undefined}
-+            onPointerDownCapture={() => setMenuPointer(true)}>
-             <header ref={header} className={cx('hdr surf trh-hdr', glassHome && 'trh-glass-home')}>
-               {glassHome && <PublicHeaderGlass />}
-               <Logo />
+           <div className="trh-public-nav">
 @@ -420,18 +431,21 @@ export function PublicLayout({ children, tight, bareMobile, narrow, hideSignIn }
                    {catalog && <IconButton icon="search" label="К поиску" className={cx('trh-catalog-jump', !showJump && 'trh-jump-idle')} onClick={focusCatalogSearch} />}
                    <SessionActions />
                  </span>)}
 -              <button ref={menuButton} type="button" className="btn btn-icon trh-burger" aria-label="Открыть меню" aria-haspopup="dialog" aria-expanded={menu} aria-controls={menu ? 'public-menu' : undefined} onClick={() => setMenu(true)}><Icon name="menu" /></button>
-+              <button ref={menuButton} type="button" className="btn btn-icon trh-burger" aria-label="Открыть меню" aria-haspopup="dialog" aria-expanded={menu} aria-controls={menu ? 'public-menu' : undefined} onClick={event => { setMenuPointer(event.detail > 0); setMenu(true); }}><Icon name="menu" /></button>
++              <button ref={menuButton} type="button" className="btn btn-icon trh-burger" aria-label="Открыть меню" aria-haspopup="dialog" aria-expanded={menu} aria-controls={menu ? 'public-menu' : undefined} onClick={event => { setPointerFocus(event.detail > 0); setMenu(true); }}><Icon name="menu" /></button>
              </header>
              {menu && (
                <dialog id="public-menu" ref={menuDialog} className="trh-menu-frame" aria-label="Меню сайта"
@@ -267,16 +303,17 @@ index 65811f9..25f4ee1 100644
                    {!loginPage && <div className="g10 u-mt-auto"><SessionActions block onClick={() => closeMenu(false)} /></div>}
                  </div>
 diff --git a/frontend/src/new-design/layout/menu-glass.css b/frontend/src/new-design/layout/menu-glass.css
-index ac54eb4..65286c1 100644
+index ac54eb4..1a24824 100644
 --- a/frontend/src/new-design/layout/menu-glass.css
 +++ b/frontend/src/new-design/layout/menu-glass.css
-@@ -31,36 +31,62 @@
+@@ -31,36 +31,63 @@
      box-shadow: inset 0 1px 2px #fff, 0 1px 4px #32384615;
    }
  }
 -@media (max-width: 760px) {
 -  .tr.tr .trh-menu-frame .trh-menu {
 +@media (max-width: 960px) {
++  .tr .trh-page { --compact-glass-control: rgb(255 255 255 / 28%); }
 +  .tr.tr.tr .trh-menu-frame .trh-menu {
 +    border: 0;
      border-radius: var(--r-card);
@@ -337,7 +374,7 @@ index ac54eb4..65286c1 100644
 +    box-shadow: none;
 +    -webkit-tap-highlight-color: transparent;
 +  }
-+  .tr.tr.tr .trh-public-nav[data-menu-pointer] :is(.trh-burger, .trh-menu-close, .trh-menu-list a):focus {
++  .tr.tr.tr .trh-page[data-pointer-focus] :is(.trh-burger, .trh-menu-close, .trh-menu-list a):focus {
 +    outline: none;
 +  }
 +}
@@ -348,7 +385,7 @@ index ac54eb4..65286c1 100644
    }
    .tr.tr .trk-app .trk-tabbar.tabbar {
      border-radius: var(--r-action);
-@@ -138,7 +164,6 @@
+@@ -138,7 +165,6 @@
      display:flex;
      max-block-size:calc(var(--dynamic-viewport-height) - var(--tr-public-header-top) - var(--tr-public-header-height) - var(--s4));
      padding:var(--s3);
@@ -356,7 +393,7 @@ index ac54eb4..65286c1 100644
    }
    .tr.tr.tr .trh-menu-frame .trh-menu-close {
      position:absolute;
-@@ -149,7 +174,6 @@
+@@ -149,7 +175,6 @@
      block-size:var(--target-min);
      padding:0;
      border-radius:var(--r-pill);
@@ -364,10 +401,24 @@ index ac54eb4..65286c1 100644
    }
    .tr .trh-public-nav:has(.trh-menu-frame[open]) .trh-burger { visibility:hidden; }
    .tr .trh-menu-frame .trh-menu-list a { min-block-size:var(--target-min); }
-@@ -195,15 +219,6 @@
-       background:var(--field);
-       box-shadow:var(--rim);
+@@ -179,9 +204,6 @@
+     background:var(--surface);
+     pointer-events:none;
+   }
+-  .tr.tr.tr .trh-public-nav > .hdr .trh-burger {
+-    border-radius:50%;
+-  }
+ }
+ @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+   @media (max-width:760px) and (prefers-reduced-transparency:no-preference) and (prefers-contrast:no-preference) and (forced-colors:none) {
+@@ -191,22 +213,23 @@
+       backdrop-filter:blur(14px) saturate(142%) var(--refraction, brightness(1));
+       -webkit-backdrop-filter:blur(14px) saturate(142%);
      }
+-    .tr.tr.tr .trh-public-nav > .hdr .trh-burger {
+-      background:var(--field);
+-      box-shadow:var(--rim);
+-    }
 -    .tr.tr.tr .trh-public-nav:has(> .hdr:not(.trh-glass-home)) .trh-menu-close {
 -      background:var(--field);
 -      box-shadow:var(--rim);
@@ -380,7 +431,24 @@ index ac54eb4..65286c1 100644
    }
  }
  
-@@ -214,11 +229,29 @@
++@media (max-width: 960px) {
++  .tr.tr.tr .trh-public-nav > .hdr.surf:not(.m) .trh-burger {
++    border: 0;
++    border-radius: var(--r-pill);
++    background: var(--compact-glass-control);
++    box-shadow: none;
++  }
++}
++@media (max-width: 960px) and (prefers-reduced-transparency: reduce),
++       (max-width: 960px) and (prefers-contrast: more),
++       (max-width: 960px) and (forced-colors: active) {
++  .tr .trh-page { --compact-glass-control: var(--surface); }
++}
++
+ @media (max-width:760px) and (prefers-reduced-transparency:reduce),
+        (max-width:760px) and (prefers-contrast:more),
+        (max-width:760px) and (forced-colors:active) {
+@@ -214,11 +237,29 @@
      -webkit-backdrop-filter:none;
      backdrop-filter:none;
    }
@@ -413,11 +481,90 @@ index ac54eb4..65286c1 100644
  /* Only the dialog's sign-in is actionable or visible while the menu is open. */
  .tr .trh-public-nav:has(.trh-menu-frame[open]) > .hdr .trh-actions { visibility:hidden; }
  
-@@ -246,5 +279,7 @@
+@@ -246,5 +287,7 @@
      overscroll-behavior: contain;
      scrollbar-gutter: stable;
    }
 +  /* Unselected rows still scroll; grab the selected lens to drag on short screens. */
 +  .tr.tr .trh-menu-list a:not([aria-current]) { touch-action: pan-y pinch-zoom; }
    .tr.tr.tr .trh-menu-frame .trh-menu > :not(.trh-menu-list) { flex-shrink: 0; }
+ }
+diff --git a/frontend/src/new-design/pages/public/home.tsx b/frontend/src/new-design/pages/public/home.tsx
+index 61d5907..4a9a0a6 100644
+--- a/frontend/src/new-design/pages/public/home.tsx
++++ b/frontend/src/new-design/pages/public/home.tsx
+@@ -64,7 +64,9 @@ export default function HomePage() {
+       <section className="sky-show" aria-labelledby="sky-tutors">
+         <div className="sec-h">
+           <h2 className="h2 trh-h2" id="sky-tutors">Репетиторы</h2>
+-          <Link to="/teachers" onClick={() => enter('search')}>Все анкеты <Icon name="arrow" /></Link>
++          <Link className="sky-show-next" to="/teachers" aria-label="Все анкеты" onClick={() => enter('search')}>
++            <span>Все анкеты</span><Icon name="arrow" />
++          </Link>
+         </div>
+         <TutorShowcase query={tutors} />
+       </section>
+diff --git a/frontend/src/new-design/pages/public/sky-home.css b/frontend/src/new-design/pages/public/sky-home.css
+index 4974338..030ee38 100644
+--- a/frontend/src/new-design/pages/public/sky-home.css
++++ b/frontend/src/new-design/pages/public/sky-home.css
+@@ -72,6 +72,22 @@
+ }
+ 
+ @media (max-width: 760px) {
++  .tr.tr .sky-hero { padding-block-start: var(--s6); }
++  .tr.tr .sky-hero .sky-search { margin-block-start: var(--s6); }
++  .tr.tr .sky-show { padding-block-start: var(--s2); gap: var(--s5); }
++  .tr.tr .sky-show .sec-h .sky-show-next {
++    display: grid;
++    place-items: center;
++    flex: none;
++    inline-size: var(--target-min);
++    block-size: var(--target-min);
++    min-block-size: var(--target-min);
++    border-radius: var(--r-pill);
++    background: var(--compact-glass-control);
++    color: var(--ink);
++  }
++  .tr.tr .sky-show .sky-show-next > span { display: none; }
++  .tr.tr .sky-show .sky-show-next > .i { display: block; width: 22px; height: 22px; }
+   .tr.tr .trh-main .trh-recruit > .btn { min-width:0; overflow-wrap:anywhere!important; }
+ }
+ 
+@@ -113,6 +129,7 @@
+     gap: 10px;
+     margin-block-start: 16px;
+   }
++  .tr.tr .sky-hero .sky-paths::before { display: none; }
+   .tr .sky-hero .sky-paths > a {
+     --home-quick-radius: 30px;
+     min-inline-size: 0;
+@@ -120,6 +137,7 @@
+     padding: 10px 14px;
+     gap: 12px;
+     border-radius: var(--home-quick-radius);
++    overflow: clip;
+     border: 1px solid #ffffffc7;
+     background: linear-gradient(148deg, #ffffffbf, #ffffff67 55%, #f6f8ffa1);
+     -webkit-backdrop-filter: blur(13px) saturate(128%);
+@@ -149,12 +167,8 @@
+   }
+   .tr .sky-hero .sky-paths > a:is(:hover, :active),
+   .tr .sky-hero .sky-paths > a:hover > .i:first-child { transform: none; }
+-}
+-
+-@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+-  .tr .sky-hero .sky-paths > a { transition: scale .18s ease-out; }
+-  .tr .sky-hero .sky-paths > a:active { scale: .985; }
+-  .tr .sky-hero .sky-paths a > .i:first-child { transition: none; }
++  .tr.tr .sky-hero .sky-paths > a:active { scale: none; }
++  .tr.tr.tr .trh-page[data-pointer-focus] :is(.sky-paths > a, .sky-show-next):focus { outline: none; }
+ }
+ 
+ @media (max-width: 760px) and (prefers-reduced-transparency: reduce),
+@@ -180,4 +194,5 @@
+   .tr .sky-hero .sky-paths small { color: CanvasText; }
+   .tr .sky-hero .sky-paths a:focus-visible { outline-color: Highlight; }
+   .tr .sky-hero .sky-paths a > .i:first-child { background: Canvas; --icon-ink: LinkText; }
++  .tr.tr .sky-show .sec-h .sky-show-next { border: 1px solid LinkText; }
  }
