@@ -30,20 +30,8 @@ jobs:
         with:
           repository: al7xey/toprepet1
           path: source
-          ref: 0ef7b7818ffadd14e25b6fce0a8ed3bfe8996c7b
+          ref: e656584f449a0ad7b994a8686003fea9e74240ca
           persist-credentials: false
-
-      - name: Checkout the deployment configuration
-        uses: actions/checkout@v4
-        with:
-          path: deployment
-          persist-credentials: false
-
-      - name: Apply the tested demo-only menu patch
-        working-directory: source
-        run: |
-          git apply --check ../deployment/patches/compact-glass-menu.patch
-          git apply ../deployment/patches/compact-glass-menu.patch
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
